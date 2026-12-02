@@ -27,27 +27,36 @@ CLASSES = {
     "oil-storage": ("oil-storage-tank")
 }
 
+# dataset notations after being formatted by CustomDatasets (ALL IN PIXEL COORDINATES)
+    # dotav2 format: 8-value/4-coord OBB (x1, y1, x2, y2, x3, y3, x4, y4, class_name, difficult (skip if 1))
+    # voc format: xxyy hbb (x_min, x_max, y_min, y_max, class)
+    # visdrone format: xywh hbb (x_min, y_min, width, height, score (skip if score is 0), class (needs +1), truncation, occlusion)
+    # african-wildlife format: xxyy hbb (x_min, x_max, y_min, y_max, class)
+    # tree-tops format: xyxy hbb (x_min, y_min, x_max, y_max) (tree class will be 1, which should be all of them)
+    # oil-storage format: xxyy hbb (x_min, x_max, y_min, y_max, class (all should be 1))
+# turn these all into datasets with xxyy hbbs
+
 class CustomDataset(data.Dataset):
     def __init__(self, dir_name, dataset_name, split, transform):
         self.split = split
         self.transform = transform
+        self.classes = ("background", *CLASSES[dataset_name])
 
-        if self.split == 'train':
-            self.load_dataset(dir_name, dataset_name, "train")
-            # mask = list(range(self.num_training))
-            # self.X = X[mask].astype(float)
-            # self.y = y[mask]
-        elif self.split == 'val':
-            self.load_dataset(dir_name, dataset_name, "val")
-            # mask = list(range(self.num_training,
-            #             self.num_training + self.num_validation))
-            # self.X = X[mask].astype(float)
-            # self.y = y[mask]
-        elif self.split == 'test':
-            self.load_dataset(dir_name, dataset_name, "test")
-            # mask = list(range(self.num_test))
-            # self.X = X[mask].astype(float)
-            # self.y = y[mask]
+        self.load_dataset(dir_name, dataset_name, split)
+
+        # if self.split == 'train':
+        #     # mask = list(range(self.num_training))
+        #     # self.X = X[mask].astype(float)
+        #     # self.y = y[mask]
+        # elif self.split == 'val':
+        #     # mask = list(range(self.num_training,
+        #     #             self.num_training + self.num_validation))
+        #     # self.X = X[mask].astype(float)
+        #     # self.y = y[mask]
+        # elif self.split == 'test':
+        #     # mask = list(range(self.num_test))
+        #     # self.X = X[mask].astype(float)
+        #     # self.y = y[mask]
 
     def __len__(self):
         return len(self.y)
@@ -117,14 +126,14 @@ class CustomDatasets():
                 img_f_name = os.path.join(wout_file, dataset_name, split, "images", f_name)
                 ann_f_name = os.path.join(wout_file, dataset_name, split, "annotations", f_name[:-3] + "txt")
 
-                if os.path.isfile(img_f_name) and os.path.isfile(ann_f_name):
-                    continue
+                # if os.path.isfile(img_f_name) and os.path.isfile(ann_f_name):
+                #     continue
 
                 with open(img_f_name, "wb") as img_file:
                     img_file.write(response.content)
-                with open(ann_f_name, "w") as ann_file:
+                with open(ann_f_name, "a") as ann_file:
                     for box in boxes:
-                        b_label = box[0]
+                        b_label = int(box[0])
                         norm_x, norm_y, norm_w, norm_h = box[1], box[2], box[3], box[4]
                         x1 = round((norm_x - norm_w / 2) * w)
                         x2 = round((norm_x + norm_w / 2) * w)
@@ -132,7 +141,7 @@ class CustomDatasets():
                         y2 = round((norm_y + norm_h / 2) * h)
 
                         # annotate in xxyy format
-                        ann_file.write(f"{x1} {x2} {y1} {y2} {b_label}\n")
+                        ann_file.write(f"{x1} {x2} {y1} {y2} {b_label + 1}\n")
 
         return len(chunk)
 
@@ -387,13 +396,13 @@ if __name__ == "__main__":
 
     # replace directory with where african-wildlife.ndjson is on your computer
     # can download the .ndjson file here: https://platform.ultralytics.com/ultralytics/datasets/african-wildlife
-    # datasets = CustomDatasets("/dir/where/african-wildlife.ndjson", "african-wildlife")
+    datasets = CustomDatasets("/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/african-wildlife.ndjson", "african-wildlife")
 
     # replace directory with where your VisDrone2019-DET image/annotation pairings are is on your computer
     # i'm basing them off the ones downloaded here: https://github.com/VisDrone/VisDrone-Dataset 
     # you can also download the .ndjson file of the dataset here https://platform.ultralytics.com/ultralytics/datasets/visdrone and run it with extract_ultralytics_json with the directory to the .ndjson file and "visdrone" as dataset_name
     # directory listed should have directories/folder VisDrone2019-DET-train, VisDrone2019-DET-val, and VisDrone2019-DET-test-dev, all of which shuold have their own annotation and image files 
-    datasets = CustomDatasets("/dir/where/VisDrone2019-DET", "visdrone")
+    # datasets = CustomDatasets("/dir/where/VisDrone2019-DET", "visdrone")
     # datasets = CustomDatasets("/dir/where/visdrone.ndjson", "visdrone")
 
     # replace directory with where your version of the individual_urban_tree_crown_detection dataset is 
