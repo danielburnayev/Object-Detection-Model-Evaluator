@@ -4,12 +4,18 @@ import os
 import numpy as np
 import torch
 import torchvision.transforms as transforms
-import torch.utils.data.Dataset as Dataset
+import torch.utils.data as data
 from PIL import Image
-import cv2
-import matplotlib.pyplot as plt
 import gzip
+import glob
+import json
+import requests
+from multiprocessing import Pool
+import time
+import shutil
+import csv
 
+# classes are 1-indexed, with the 0th index reserved for the background
 CLASSES = {
     "dotav2": ("plane", "ship", "storage-tank", "baseball-diamond", "tennis-court", "basketball-court", "ground-track-field", 
                "harbor", "bridge", "large-vehicle", "small-vehicle", "helicopter", "roundabout", "soccer-ball-field", "swimming-pool"),
@@ -17,31 +23,31 @@ CLASSES = {
             "dog", "horse", "motorbike", "person", "pottedplant", "sheep", "sofa", "train", "tvmonitor"),
     "visdrone": ("pedestrian", "people", "bicycle", "car", "van", "truck", "tricycle", "awning-tricycle", "bus", "motor"),
     "african-wildlife": ("buffalo", "elephant", "rhino", "zebra"),
-    "tree-tops": ("tree")
+    "tree-tops": ("tree"),
     "oil-storage": ("oil-storage-tank")
 }
 
-class CustomDataset(Dataset):
-    def __init__(self, split, transform):
+class CustomDataset(data.Dataset):
+    def __init__(self, dir_name, dataset_name, split, transform):
         self.split = split
         self.transform = transform
 
         if self.split == 'train':
-            X, y = load_mnist('fashion-mnist', kind='train')
-            mask = list(range(self.num_training))
-            self.X = X[mask].astype(float)
-            self.y = y[mask]
+            self.load_dataset(dir_name, dataset_name, "train")
+            # mask = list(range(self.num_training))
+            # self.X = X[mask].astype(float)
+            # self.y = y[mask]
         elif self.split == 'val':
-            X, y = load_mnist('fashion-mnist', kind='train')
-            mask = list(range(self.num_training,
-                        self.num_training + self.num_validation))
-            self.X = X[mask].astype(float)
-            self.y = y[mask]
+            self.load_dataset(dir_name, dataset_name, "val")
+            # mask = list(range(self.num_training,
+            #             self.num_training + self.num_validation))
+            # self.X = X[mask].astype(float)
+            # self.y = y[mask]
         elif self.split == 'test':
-            X, y = load_mnist('fashion-mnist', kind='t10k')
-            mask = list(range(self.num_test))
-            self.X = X[mask].astype(float)
-            self.y = y[mask]
+            self.load_dataset(dir_name, dataset_name, "test")
+            # mask = list(range(self.num_test))
+            # self.X = X[mask].astype(float)
+            # self.y = y[mask]
 
     def __len__(self):
         return len(self.y)
@@ -49,14 +55,356 @@ class CustomDataset(Dataset):
     def __getitem__(self, index):
         return self.X[index], self.y[index]
 
-    @staticmethod
-    def load_dataset(d_name, split, ):
-        the_classes = CLASSES[d_name]
-        class_dict = dict(the_classes)
+    def load_dataset(self, dir_name, dataset_name, split):
+        split_annotations_dir = os.path.join(dir_name, split, "annotations")
+        split_imgs_dir = os.path.join(dir_name, split, "images")
 
-        
 
-        # ...
 
         return None
+
+class CustomDatasets():
+    def __init__(self, dir_name, dataset_name, transform=None):
+        train_dir, val_dir, test_dir = self.prepare_dataset(dir_name, dataset_name)
         
+        self.train_dataset = CustomDataset(train_dir, dataset_name, "train", transform)
+        self.val_dataset = CustomDataset(val_dir, dataset_name, "val", transform)
+        self.test_dataset = CustomDataset(test_dir, dataset_name, "test", transform)
+
+    def get_file_chunks(self, f_dir, chunk_size=50, args=[]):
+        chunk = []
+
+        with open(f_dir, "r", encoding="utf-8") as f:
+            for line in f:
+                if len(chunk) >= chunk_size:
+                    yield chunk
+                    chunk = []
+                
+                chunk.append((line, *args))
+            yield chunk
+
+    def voc_make_imgs_and_anns(self, chunk):
+        for c in chunk:
+            cleaned_line = c[0].strip()
+            dataset_name = c[1]
+            wout_file = c[2]
+
+            if len(cleaned_line) > 0:
+                json_data = json.loads(cleaned_line)
+                if json_data["type"] != "image":
+                    continue
+                
+                f_name = json_data["file"]
+                url = json_data["url"]
+                w, h = json_data["width"], json_data["height"]
+                split = json_data["split"]
+                boxes = json_data["annotations"]["boxes"]
+
+                # exponential retry 
+                tries = 0
+                got_img = False
+                while tries < 5:
+                    response = requests.get(url)
+                    if response.status_code == 200:
+                        got_img = True
+                        break
+
+                    time.sleep(2 ** tries)
+                    tries += 1
+                if not got_img:
+                    response.raise_for_status()
+
+                img_f_name = os.path.join(wout_file, dataset_name, split, "images", f_name)
+                ann_f_name = os.path.join(wout_file, dataset_name, split, "annotations", f_name[:-3] + "txt")
+
+                if os.path.isfile(img_f_name) and os.path.isfile(ann_f_name):
+                    continue
+
+                with open(img_f_name, "wb") as img_file:
+                    img_file.write(response.content)
+                with open(ann_f_name, "w") as ann_file:
+                    for box in boxes:
+                        b_label = box[0]
+                        norm_x, norm_y, norm_w, norm_h = box[1], box[2], box[3], box[4]
+                        x1 = round((norm_x - norm_w / 2) * w)
+                        x2 = round((norm_x + norm_w / 2) * w)
+                        y1 = round((norm_y - norm_h / 2) * h)
+                        y2 = round((norm_y + norm_h / 2) * h)
+
+                        # annotate in xxyy format
+                        ann_file.write(f"{x1} {x2} {y1} {y2} {b_label}\n")
+
+        return len(chunk)
+
+    def extract_ultralytics_json(self, file_dir, dataset_name):
+        if not os.path.isfile(file_dir):
+            raise ValueError(f"The {dataset_name} dataset must come from a .ndjson file. You can download the file from Ultralytics.")
+        
+        wout_file = file_dir[:file_dir.rindex("/") + 1]
+        train_dir, val_dir, test_dir = self.create_dirs([wout_file, dataset_name])
+
+        with Pool(processes=os.cpu_count()) as pool:
+            count = 0
+            chunk_size = 50
+            for curr_chunk_len in pool.imap(self.voc_make_imgs_and_anns, self.get_file_chunks(file_dir, chunk_size=chunk_size, args=[dataset_name, wout_file])):
+                count += curr_chunk_len
+                print(count)
+
+        return train_dir, val_dir, test_dir
+
+    def get_visdrone_dirs(self, dir_name):
+        if not os.path.isdir(dir_name):
+            raise ValueError("For the VisDrone dataset, make sure you provide a directory that's the parent of the VisDrone train, validation, and test image/annotation sets.")
+
+        train_dirs = glob.glob("*train/", root_dir=dir_name)
+        val_dirs = glob.glob("*val/", root_dir=dir_name)
+        test_dirs = glob.glob("*test*/", root_dir=dir_name)
+
+        if len(train_dirs) == 0 or len(val_dirs) == 0 or len(test_dirs) == 0:
+            raise ValueError("For the VisDrone dataset, make sure you have the VisDrone train, validation, and test image/annotation sets present in your directory.")
+        train_dir, val_dir, test_dir = train_dirs[0], val_dirs[0], test_dirs[0]
+
+        return train_dir, val_dir, test_dir
+
+    def arrange_tree_tops_data(self, dir_name, img_list_num=0):
+        def copy_files_to_dir(in_dir, out_dir, the_file):
+            for f in the_file:
+                f_clean = f.strip()
+                f_name = f_clean[:-4]
+                img_path = os.path.join(in_dir, "rgb", f_clean)
+                label_path = os.path.join(in_dir, "bbox_txt", f_name + ".txt")
+
+                shutil.copyfile(img_path, os.path.join(out_dir, "images", f_clean))
+                shutil.copyfile(label_path, os.path.join(out_dir, "annotations", f_name + ".txt"))
+        
+
+        if not os.path.isdir(dir_name):
+            raise ValueError("For the Tree Tops dataset, make sure you're providing a directory, preferably the cloned github repo it's from.")
+        
+        train_dir, val_dir, test_dir = self.create_dirs([dir_name[:dir_name.rindex("/")], "tree-tops"])
+        train_file_names = os.path.join(dir_name, "img_list", str(img_list_num), "train.txt")
+        val_file_names = os.path.join(dir_name, "img_list", str(img_list_num), "val.txt")
+        test_file_names = os.path.join(dir_name, "img_list", str(img_list_num), "test.txt")
+
+        with open(train_file_names, "r") as train_f: 
+            copy_files_to_dir(dir_name, train_dir, train_f)
+        with open(val_file_names, "r") as val_f: 
+            copy_files_to_dir(dir_name, val_dir, val_f)
+        with open(test_file_names, "r") as test_f: 
+            copy_files_to_dir(dir_name, test_dir, test_f)
+
+        return train_dir, val_dir, test_dir
+
+    def create_dirs(self, dir_args):
+        train_img_dir = os.path.join(*dir_args, "train", "images")
+        train_ann_dir = os.path.join(*dir_args, "train", "annotations")
+        val_img_dir = os.path.join(*dir_args, "val", "images")
+        val_ann_dir = os.path.join(*dir_args, "val", "annotations")
+        test_img_dir = os.path.join(*dir_args, "test", "images")
+        test_ann_dir = os.path.join(*dir_args, "test", "annotations")
+
+        os.makedirs(train_img_dir, exist_ok=True)
+        os.makedirs(train_ann_dir, exist_ok=True)
+        os.makedirs(val_img_dir, exist_ok=True)
+        os.makedirs(val_ann_dir, exist_ok=True)
+        os.makedirs(test_img_dir, exist_ok=True)
+        os.makedirs(test_ann_dir, exist_ok=True)
+
+        return os.path.join(*dir_args, "train"), os.path.join(*dir_args, "val"), os.path.join(*dir_args, "test")
+
+    def arrange_oil_storage_data(self, dir_name, class_dict, train_perc=0.6, val_perc=0.1, test_perc=0.3, seed=0, skip_class=None):
+        def copy_files_to_dir(in_dir, out_dir, imgs):
+            for img in imgs:
+                shutil.copyfile(os.path.join(in_dir, "images", img), os.path.join(out_dir, "images", img))
+
+        if not os.path.isdir(dir_name):
+            raise ValueError("For the Oil Storage dataset, make sure you're providing a directory, preferably the unzipped folder from the Airbus's Oil Storage dataset on Kaggle.")
+        if train_perc < 0 or val_perc < 0 or test_perc < 0:
+            raise ValueError("Make sure all of your training, validation, and testing distributions are above 0!")
+        elif train_perc + val_perc + test_perc != 1.0:
+            raise ValueError("Make sure your assigned training, validation, and testing splits add up to 100%! No more, no less.")
+
+        train_dir, val_dir, test_dir = self.create_dirs([dir_name[:dir_name.rindex("/")], "oil-storage"])
+        
+        images = np.array(glob.glob("*.jpg", root_dir=os.path.join(dir_name, "images")))
+        annotation_file = os.path.join(dir_name, "annotations.csv")
+        rng = np.random.default_rng(seed)
+        indices = np.arange(len(images))
+        mask = np.ones(len(images), dtype=bool)
+
+        train_indices = rng.choice(indices, size=round(train_perc * len(images)), replace=False)
+        mask[train_indices] = False
+        indices_cpy = indices[mask]
+        val_indices = rng.choice(indices_cpy, size=round(val_perc * len(images)), replace=False)
+        mask[val_indices] = False
+        indices_cpy = indices[mask]
+        test_indices = rng.choice(indices_cpy, size=round(test_perc * len(images)), replace=False)
+
+        train_images, val_images, test_images = set(images[train_indices]), set(images[val_indices]), set(images[test_indices])
+        copy_files_to_dir(dir_name, train_dir, train_images)
+        copy_files_to_dir(dir_name, val_dir, val_images)
+        copy_files_to_dir(dir_name, test_dir, test_images)
+                
+        count = 0
+        with open(annotation_file, "r") as ann_file:
+            reader = csv.reader(ann_file)
+            next(reader) # skip first line
+            
+            for line in reader:
+                if count == 0:
+                    count += 1
+                    continue
+
+                name, c, hbb = line[0], line[1], line[2][1:-1].split(", ")
+                img_file = name + ".jpg"
+                if img_file in train_images:
+                    split_dir = train_dir
+                elif img_file in val_images:
+                    split_dir = val_dir
+                elif img_file in test_images:
+                    split_dir = test_dir
+                else:
+                    continue
+
+                new_ann_file = os.path.join(split_dir, "annotations", name + ".txt")
+                with open(new_ann_file, "a", encoding="utf-8") as new_ann:
+                    new_ann.write(f"{hbb[0]} {hbb[2]} {hbb[1]} {hbb[3]} {class_dict[c]}\n") # xxyy format 
+
+                count += 1
+
+        return train_dir, val_dir, test_dir
+
+    def arrange_dinov2_data(self, dir_name, train_split_perc = 0.8, seed=0):
+        # remove don't consider any HBB annotations that don't have a corresponding image
+        def remove_elems_not_present(ann_names, c_names):
+            i = 0
+            while i < len(ann_names):
+                ann_name = ann_names[i][:-4]
+                if ann_name not in c_names:
+                    del ann_names[i]
+                    continue
+
+                i += 1
+
+        def copy_over_files(ann_names, out_dir, dir_name, common_names, train_hbb_dir):
+            for ann_name in ann_names:
+                wout_ex = ann_name[:-4]
+                full_img_path = os.path.join(dir_name, common_names[wout_ex])
+                full_ann_path = os.path.join(train_hbb_dir, ann_name)
+                
+                shutil.copyfile(full_img_path, os.path.join(out_dir, "images", wout_ex + ".png"))
+                shutil.copyfile(full_ann_path, os.path.join(out_dir, "annotations", ann_name))
+
+
+        if not os.path.isdir(dir_name):
+            raise ValueError("For the DOTAv2 dataset, make sure you're providing a directory, preferably the downloaded DOTAv2 dataset untouched after unzipping all of it.")
+
+        train_dir, val_dir, test_dir = self.create_dirs([dir_name[:dir_name.rindex("/")], "dinov2"])
+        
+        hbb_dirs = glob.glob("*hbb*/", root_dir=dir_name)
+        train_hbb_dir, val_hbb_dir, test_hbb_dir = None, None, None
+        split_train = False
+        for d in hbb_dirs:
+            if "train" in d:
+                train_hbb_dir = os.path.join(dir_name, d)
+            elif "val" in d:
+                val_hbb_dir = os.path.join(dir_name, d)
+            elif "test" in d:
+                test_hbb_dir = os.path.join(dir_name, d)
+        if test_hbb_dir is None:
+            test_hbb_dir = val_hbb_dir[:]
+            val_hbb_dir = train_hbb_dir[:]
+            split_train = True
+        elif train_hbb_dir is None or val_hbb_dir is None:
+            raise ValueError("Make sure your DOTAv2 dataset has training and validation HBB annotations. If they are there, rename their directories to contain \"train\" or \"val\".")
+
+        img_names = glob.glob("**/*.png", root_dir=dir_name, recursive=True)
+        common_names = {img_name[img_name.rindex("/") + 1:-4]: img_name for img_name in img_names}
+        train_ann_names, test_ann_names = glob.glob("*.txt", root_dir=train_hbb_dir), glob.glob("*.txt", root_dir=test_hbb_dir)
+        remove_elems_not_present(train_ann_names, common_names)
+        remove_elems_not_present(test_ann_names, common_names)
+        if not split_train:
+            val_ann_names = glob.glob("*.txt", root_dir=val_hbb_dir)
+            remove_elems_not_present(val_ann_names, common_names)
+        else:
+            rng = np.random.default_rng(seed)
+            indices = np.arange(len(train_ann_names))
+            mask = np.ones(len(train_ann_names), dtype=bool)
+
+            train_indices = rng.choice(indices, size=round(train_split_perc * len(train_ann_names)), replace=False)
+            mask[train_indices] = False
+            val_indices = indices[mask]
+            val_ann_names = [train_ann_names[idx] for idx in val_indices]
+            train_ann_names = [train_ann_names[idx] for idx in train_indices]
+
+        for ann_name in train_ann_names:
+            wout_ex = ann_name[:-4]
+            full_img_path = os.path.join(dir_name, common_names[wout_ex])
+            full_ann_path = os.path.join(train_hbb_dir, ann_name)
+            
+            shutil.copyfile(full_img_path, os.path.join(train_dir, "images", wout_ex + ".png"))
+            shutil.copyfile(full_ann_path, os.path.join(train_dir, "annotations", ann_name))
+
+        copy_over_files(train_ann_names, train_dir, dir_name, common_names, train_hbb_dir)
+        copy_over_files(val_ann_names, val_dir, dir_name, common_names, val_hbb_dir)
+        copy_over_files(test_ann_names, test_dir, dir_name, common_names, test_hbb_dir)
+
+        return train_dir, val_dir, test_dir
+
+    # start the process of turning files in a given dataset into a formatted train, val, and test directories
+    # routes them, not actually doing the file/directory creation
+    def prepare_dataset(self, dir_name, dataset_name, train_dir=None, val_dir=None, test_dir=None):
+        if dataset_name not in CLASSES:
+            raise ValueError(f"Dataset {dataset_name} is not supported by this dataset creator. Make sure to select from the following options:\n{CLASSES.keys()}")
+        
+        the_classes = [CLASSES[dataset_name]] if type(CLASSES[dataset_name]) != tuple else CLASSES[dataset_name]
+        class_dict = {elem: i + 1 for i, elem in enumerate(the_classes)}
+
+        train_dir, val_dir, test_dir = "", "", ""
+
+        match dataset_name:
+            case "african-wildlife":
+                train_dir, val_dir, test_dir = self.extract_ultralytics_json(dir_name, dataset_name)
+            case "dotav2":
+                train_dir, val_dir, test_dir = self.arrange_dinov2_data(dir_name)
+            case "oil-storage":
+                train_dir, val_dir, test_dir = self.arrange_oil_storage_data(dir_name, class_dict)
+            case "tree-tops":
+                train_dir, val_dir, test_dir = self.arrange_tree_tops_data(dir_name)
+            case "visdrone":
+                train_dir, val_dir, test_dir = self.get_visdrone_dirs(dir_name)
+                # .ndjson from Ultralytics option (results in > memory for around the same # of annotations and images)
+                # train_dir, val_dir, test_dir = self.extract_ultralytics_json(dir_name, dataset_name)
+            case "voc":
+                train_dir, val_dir, test_dir = self.extract_ultralytics_json(dir_name, dataset_name)
+
+        return train_dir, val_dir, test_dir
+
+if __name__ == "__main__":
+    # replace directory with where voc.ndjson is on your computer
+    # can download the .ndjson file here: https://platform.ultralytics.com/ultralytics/datasets/voc
+    # datasets = CustomDatasets("/dir/where/voc.ndjson", "voc")
+
+    # replace directory with where african-wildlife.ndjson is on your computer
+    # can download the .ndjson file here: https://platform.ultralytics.com/ultralytics/datasets/african-wildlife
+    # datasets = CustomDatasets("/dir/where/african-wildlife.ndjson", "african-wildlife")
+
+    # replace directory with where your VisDrone2019-DET image/annotation pairings are is on your computer
+    # i'm basing them off the ones downloaded here: https://github.com/VisDrone/VisDrone-Dataset 
+    # you can also download the .ndjson file of the dataset here https://platform.ultralytics.com/ultralytics/datasets/visdrone and run it with extract_ultralytics_json with the directory to the .ndjson file and "visdrone" as dataset_name
+    # directory listed should have directories/folder VisDrone2019-DET-train, VisDrone2019-DET-val, and VisDrone2019-DET-test-dev, all of which shuold have their own annotation and image files 
+    datasets = CustomDatasets("/dir/where/VisDrone2019-DET", "visdrone")
+    # datasets = CustomDatasets("/dir/where/visdrone.ndjson", "visdrone")
+
+    # replace directory with where your version of the individual_urban_tree_crown_detection dataset is 
+    # preferably be the clone/downloaded repo from https://github.com/pedrozamboni/individual_urban_tree_crown_detection
+    # datasets = CustomDatasets("/dir/where/individual_urban_tree_crown_detection-main", "tree-tops")
+
+    # replace directory with where your version of the airbus-oil-storage-detection-dataset dataset is 
+    # preferably be the downloaded dataset from https://www.kaggle.com/datasets/airbusgeo/airbus-oil-storage-detection-dataset/data?select=annotations.csv
+    # datasets = CustomDatasets("/dir/where/airbus-oil-storage", "oil-storage")
+
+    # replace directory with where your version of the dotav2 dataset is 
+    # preferably be the downloaded dataset from https://captain-whu.github.io/DOTA/dataset.html (download from google drives, READ INSTRUCTIONS FOR DOTAv2 ON GETTING PROPER IMAGE/ANNOTATION PAIRINGS)
+    # datasets = CustomDatasets("/dir/where/dotav2", "dotav2")
+
