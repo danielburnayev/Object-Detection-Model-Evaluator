@@ -50,7 +50,7 @@ class CustomDataset(data.Dataset):
         self.split = split
         self.transform = transform
         classes = CLASSES[dataset_name] if model_name != "faster-rcnn" else ("background", *CLASSES[dataset_name])
-        self.class_dict = {elem: i for i, elem in enumerate(self.classes)}
+        self.class_dict = {elem: i for i, elem in enumerate(classes)}
         self.features, self.targets = self.load_data_in_memory(dir_name, dataset_name, model_name)
 
     def __len__(self):
