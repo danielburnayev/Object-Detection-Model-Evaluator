@@ -6,7 +6,6 @@ import torch
 import torchvision.transforms as transforms
 import torch.utils.data as data
 from PIL import Image
-import gzip
 import glob
 import json
 import requests
@@ -14,7 +13,6 @@ from multiprocessing import Pool
 import time
 import shutil
 import csv
-import matplotlib.pyplot as plt
 
 # classes are 1-indexed, with the 0th index reserved for the background
 CLASSES = {
