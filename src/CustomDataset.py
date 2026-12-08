@@ -28,6 +28,15 @@ CLASSES = {
 
 MODELS = {"yolov26", "faster-rcnn", "rt-detr"}
 
+CLASS_DIMENSIONS = {
+    "dotav2": (),
+    "voc": (471, 384),
+    "visdrone": (),
+    "african-wildlife": (),
+    "tree-tops": (512, 512),
+    "oil-storage": (2560, 2560)
+}
+
 # dataset notations after being formatted by CustomDatasets (ALL IN PIXEL COORDINATES)
     # dotav2 format: 8-value/4-coord OBB (x1, y1, x2, y2, x3, y3, x4, y4, class_name, difficult (skip if 1))
     # voc format: xxyy hbb (x_min, x_max, y_min, y_max, class)
@@ -59,15 +68,35 @@ class CustomDataset(data.Dataset):
     def __getitem__(self, index):
         return self.features[index], self.targets[index]
 
-    def load_data_in_memory(self, dir_name, dataset_name, model_name):
-        img_paths, ann_paths = self.get_file_paths(dir_name, dataset_name)
-        img_tensors, ann_targets = [], []
+    def get_img_tensors_in_parallel(self, img_paths):
+        img_tensors = []
 
-        # convert images into [3, H, W] tensors (normalized from 0.0-1.0)
         for img_path in img_paths:
             img = Image.open(img_path).convert("RGB")
             img_tensor = transforms.ToTensor()(img)
             img_tensors.append(img_tensor)
+
+        return img_tensors
+
+    def load_data_in_memory(self, dir_name, dataset_name, model_name):
+        img_paths, ann_paths = self.get_file_paths(dir_name, dataset_name)
+        img_tensors, ann_targets = [], []
+
+        cpus = os.cpu_count()
+        print(len(img_paths))
+        with Pool(processes=cpus) as pool:
+            args_list = []
+            front, back = 0, len(img_paths) // cpus
+            for i in range(cpus):
+                args_list.append(img_paths[front:back])
+
+                front = back
+                back = front + len(img_paths) // cpus if i < cpus - 2 else len(img_paths)
+            
+            results = pool.map(self.get_img_tensors_in_parallel, args_list)
+            for tensor_group in results:
+                img_tensors += tensor_group
+            print("tensors collected")
 
         for ann_idx, ann_path in enumerate(ann_paths):
             target = {}
@@ -139,6 +168,11 @@ class CustomDataset(data.Dataset):
         img_paths = [os.path.join(split_imgs_dir, name + img_extension_dict[dataset_name]) for name in names]
 
         return img_paths, ann_paths
+
+class CustomResizingCollate():
+    def __init__(self, dataset_name, model_name):
+        pass
+
 
 class CustomDatasets():
     def __init__(self, dir_name, dataset_name, model_name, transform=None, override=False, train_dir=None, val_dir=None, test_dir=None):
@@ -219,7 +253,7 @@ class CustomDatasets():
 
         return len(chunk)
 
-    def extract_ultralytics_json(self, file_dir, dataset_name, override=False):
+    def extract_ultralytics_json(self, file_dir, dataset_name, override=False, verbose=False):
         if not os.path.isfile(file_dir):
             raise ValueError(f"The {dataset_name} dataset must come from a .ndjson file. You can download the file from Ultralytics.")
         
@@ -232,7 +266,8 @@ class CustomDatasets():
             for curr_chunk_len in pool.imap(self.voc_make_imgs_and_anns, 
                                             self.get_file_chunks(file_dir, chunk_size=chunk_size, args=[dataset_name, wout_file, override])):
                 count += curr_chunk_len
-                print(count)
+                if verbose:
+                    print(count)
 
         return train_dir, val_dir, test_dir
 
@@ -381,7 +416,7 @@ class CustomDatasets():
 
         return train_dir, val_dir, test_dir
 
-    def arrange_dinov2_data(self, dir_name, train_split_perc=0.8, seed=0, override=False):
+    def arrange_dotav2_data(self, dir_name, train_split_perc=0.8, seed=0, override=False):
         # remove don't consider any HBB annotations that don't have a corresponding image
         def remove_elems_not_present(ann_names, c_names):
             i = 0
@@ -410,7 +445,7 @@ class CustomDatasets():
         if not os.path.isdir(dir_name):
             raise ValueError("For the DOTAv2 dataset, make sure you're providing a directory, preferably the downloaded DOTAv2 dataset untouched after unzipping all of it.")
 
-        train_dir, val_dir, test_dir = self.create_dirs([dir_name[:dir_name.rindex("/")], "dinov2"], override)
+        train_dir, val_dir, test_dir = self.create_dirs([dir_name[:dir_name.rindex("/")], "dotav2"], override)
         
         hbb_dirs = glob.glob("*hbb*/", root_dir=dir_name)
         train_hbb_dir, val_hbb_dir, test_hbb_dir = None, None, None
@@ -473,7 +508,7 @@ class CustomDatasets():
             case "african-wildlife":
                 train_dir, val_dir, test_dir = self.extract_ultralytics_json(dir_name, dataset_name, override=override)
             case "dotav2":
-                train_dir, val_dir, test_dir = self.arrange_dinov2_data(dir_name, override=override)
+                train_dir, val_dir, test_dir = self.arrange_dotav2_data(dir_name, override=override)
             case "oil-storage":
                 train_dir, val_dir, test_dir = self.arrange_oil_storage_data(dir_name, class_dict, override=override)
             case "tree-tops":
