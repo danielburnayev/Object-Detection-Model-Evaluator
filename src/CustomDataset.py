@@ -32,7 +32,7 @@ CLASS_DIMENSIONS = {
     "dotav2": (),
     "voc": (471, 384),
     "visdrone": (),
-    "african-wildlife": (),
+    "african-wildlife": (555, 810),
     "tree-tops": (512, 512),
     "oil-storage": (2560, 2560)
 }
@@ -70,13 +70,18 @@ class CustomDataset(data.Dataset):
 
     def get_img_tensors_in_parallel(self, img_paths):
         img_tensors = []
+        summed_height = 0
+        summed_width = 0
 
         for img_path in img_paths:
             img = Image.open(img_path).convert("RGB")
             img_tensor = transforms.ToTensor()(img)
             img_tensors.append(img_tensor)
 
-        return img_tensors
+            summed_height += img_tensor.shape[1]
+            summed_width += img_tensor.shape[2]
+
+        return img_tensors, summed_height, summed_width
 
     def load_data_in_memory(self, dir_name, dataset_name, model_name):
         img_paths, ann_paths = self.get_file_paths(dir_name, dataset_name)
@@ -94,8 +99,19 @@ class CustomDataset(data.Dataset):
                 back = front + len(img_paths) // cpus if i < cpus - 2 else len(img_paths)
             
             results = pool.map(self.get_img_tensors_in_parallel, args_list)
-            for tensor_group in results:
+            print("Got result!")
+            
+            avg_height = 0
+            avg_width = 0
+            for tensor_group, summed_height, summed_width in results:
+                avg_height += summed_height
+                avg_width += summed_width
                 img_tensors += tensor_group
+            
+            avg_height /= len(img_tensors)
+            avg_width /= len(img_tensors)
+            print(dataset_name, avg_height, avg_width)
+
             print("tensors collected")
 
         for ann_idx, ann_path in enumerate(ann_paths):
@@ -529,6 +545,20 @@ if __name__ == "__main__":
     #                           "voc",
     #                           "faster-rcnn")
 
+    # datasets = CustomDatasets("/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/voc.ndjson",
+    #                           "voc",
+    #                           "yolov26",
+    #                           train_dir="/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/voc/train",
+    #                           val_dir="/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/voc/val",
+    #                           test_dir="/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/voc/test")
+
+    # datasets = CustomDatasets("/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/african-wildlife.ndjson", 
+    #                           "african-wildlife",
+    #                           "yolov26",
+    #                           train_dir="/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/african-wildlife/train",
+    #                           val_dir="/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/african-wildlife/val",
+    #                           test_dir="/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/african-wildlife/test")
+
     # replace directory with where african-wildlife.ndjson is on your computer
     # can download the .ndjson file here: https://platform.ultralytics.com/ultralytics/datasets/african-wildlife
     # datasets = CustomDatasets("/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/african-wildlife.ndjson", 
@@ -541,6 +571,12 @@ if __name__ == "__main__":
     # directory listed should have directories/folder VisDrone2019-DET-train, VisDrone2019-DET-val, and VisDrone2019-DET-test-dev, all of which shuold have their own annotation and image files 
     # datasets = CustomDatasets("/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/VisDrone2019-DET", "visdrone")
     # datasets = CustomDatasets("/dir/where/visdrone.ndjson", "visdrone")
+    # datasets = CustomDatasets("/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/african-wildlife.ndjson", 
+    #                           "visdrone",
+    #                           "yolov26",
+    #                           train_dir="/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/VisDrone2019-DET/VisDrone2019-DET-train",
+    #                           val_dir="/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/VisDrone2019-DET/VisDrone2019-DET-val",
+    #                           test_dir="/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/VisDrone2019-DET/VisDrone2019-DET-VisDrone2019-DET-test-dev")
 
     # replace directory with where your version of the individual_urban_tree_crown_detection dataset is 
     # preferably be the clone/downloaded repo from https://github.com/pedrozamboni/individual_urban_tree_crown_detection
@@ -548,10 +584,10 @@ if __name__ == "__main__":
 
     # replace directory with where your version of the airbus-oil-storage-detection-dataset dataset is 
     # preferably be the downloaded dataset from https://www.kaggle.com/datasets/airbusgeo/airbus-oil-storage-detection-dataset/data?select=annotations.csv
-    datasets = CustomDatasets("/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/airbus oil storage", 
-                              "oil-storage",
-                              "faster-rcnn",
-                              override=True)
+    # datasets = CustomDatasets("/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/airbus oil storage", 
+    #                           "oil-storage",
+    #                           "faster-rcnn",
+    #                           override=True)
 
     # replace directory with where your version of the dotav2 dataset is 
     # preferably be the downloaded dataset from https://captain-whu.github.io/DOTA/dataset.html (download from google drives, READ INSTRUCTIONS FOR DOTAv2 ON GETTING PROPER IMAGE/ANNOTATION PAIRINGS)
