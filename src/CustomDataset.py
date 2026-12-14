@@ -539,29 +539,30 @@ class CustomDatasets():
         return train_dir, val_dir, test_dir
 
 if __name__ == "__main__":
+    pass
     # replace directory with where voc.ndjson is on your computer
     # can download the .ndjson file here: https://platform.ultralytics.com/ultralytics/datasets/voc
-    # datasets = CustomDatasets("/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/voc.ndjson",
+    # datasets = CustomDatasets("/path/to/voc.ndjson",
     #                           "voc",
     #                           "faster-rcnn")
 
     # datasets = CustomDatasets("/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/voc.ndjson",
     #                           "voc",
     #                           "yolov26",
-    #                           train_dir="/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/voc/train",
-    #                           val_dir="/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/voc/val",
-    #                           test_dir="/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/voc/test")
+    #                           train_dir="/path/to/voc/train",
+    #                           val_dir="/path/to/voc/val",
+    #                           test_dir="/path/to/voc/test")
 
-    # datasets = CustomDatasets("/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/african-wildlife.ndjson", 
+    # datasets = CustomDatasets("/path/to/african-wildlife.ndjson", 
     #                           "african-wildlife",
     #                           "yolov26",
-    #                           train_dir="/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/african-wildlife/train",
-    #                           val_dir="/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/african-wildlife/val",
-    #                           test_dir="/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/african-wildlife/test")
+    #                           train_dir="/path/to/african-wildlife/train",
+    #                           val_dir="/path/to/african-wildlife/val",
+    #                           test_dir="/path/to/african-wildlife/test")
 
     # replace directory with where african-wildlife.ndjson is on your computer
     # can download the .ndjson file here: https://platform.ultralytics.com/ultralytics/datasets/african-wildlife
-    # datasets = CustomDatasets("/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/african-wildlife.ndjson", 
+    # datasets = CustomDatasets("/path/to/african-wildlife.ndjson", 
     #                           "african-wildlife",
     #                           "faster-rcnn")
 
@@ -569,27 +570,29 @@ if __name__ == "__main__":
     # i'm basing them off the ones downloaded here: https://github.com/VisDrone/VisDrone-Dataset 
     # you can also download the .ndjson file of the dataset here https://platform.ultralytics.com/ultralytics/datasets/visdrone and run it with extract_ultralytics_json with the directory to the .ndjson file and "visdrone" as dataset_name
     # directory listed should have directories/folder VisDrone2019-DET-train, VisDrone2019-DET-val, and VisDrone2019-DET-test-dev, all of which shuold have their own annotation and image files 
-    # datasets = CustomDatasets("/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/VisDrone2019-DET", "visdrone")
-    # datasets = CustomDatasets("/dir/where/visdrone.ndjson", "visdrone")
-    # datasets = CustomDatasets("/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/african-wildlife.ndjson", 
+    # datasets = CustomDatasets("/path/to/visdrone.ndjson", 
     #                           "visdrone",
     #                           "yolov26",
-    #                           train_dir="/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/VisDrone2019-DET/VisDrone2019-DET-train",
-    #                           val_dir="/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/VisDrone2019-DET/VisDrone2019-DET-val",
-    #                           test_dir="/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/VisDrone2019-DET/VisDrone2019-DET-VisDrone2019-DET-test-dev")
+    #                           train_dir="/path/to/VisDrone2019-DET/VisDrone2019-DET-train",
+    #                           val_dir="/path/to/VisDrone2019-DET/VisDrone2019-DET-val",
+    #                           test_dir="/path/to/VisDrone2019-DET/VisDrone2019-DET-VisDrone2019-DET-test-dev")
 
     # replace directory with where your version of the individual_urban_tree_crown_detection dataset is 
     # preferably be the clone/downloaded repo from https://github.com/pedrozamboni/individual_urban_tree_crown_detection
-    # datasets = CustomDatasets("/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/individual_urban_tree_crown_detection-main", "tree-tops")
+    # datasets = CustomDatasets("/path/to/individual_urban_tree_crown_detection-main", 
+    #                           "tree-tops",
+    #                           "faster-rcnn")
 
     # replace directory with where your version of the airbus-oil-storage-detection-dataset dataset is 
     # preferably be the downloaded dataset from https://www.kaggle.com/datasets/airbusgeo/airbus-oil-storage-detection-dataset/data?select=annotations.csv
-    # datasets = CustomDatasets("/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/airbus oil storage", 
+    # datasets = CustomDatasets("/path/to/airbus oil storage", 
     #                           "oil-storage",
     #                           "faster-rcnn",
     #                           override=True)
 
     # replace directory with where your version of the dotav2 dataset is 
     # preferably be the downloaded dataset from https://captain-whu.github.io/DOTA/dataset.html (download from google drives, READ INSTRUCTIONS FOR DOTAv2 ON GETTING PROPER IMAGE/ANNOTATION PAIRINGS)
-    # datasets = CustomDatasets("/Users/danielburnayev/Desktop/GMU Masters/Semester 1/CS682/Project/dotav2", "dotav2")
+    # datasets = CustomDatasets("/path/to/dotav2", 
+    #                           "dotav2",
+    #                           "rt-detr")
 
