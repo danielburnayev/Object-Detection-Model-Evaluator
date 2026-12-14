@@ -1,0 +1,1 @@
+python3 parallel_model_runner.py --values 480 640 1000 --param tile --model yolov26 --data_yaml VisDrone.yaml
